@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Node Todo CI/CD Demo</title>
+    <style>
+        :root {
+            font-family: Arial, sans-serif;
+            color: #333;
+            background-color: #f4f4f4;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: #fff;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+            padding: 30px;
+            max-width: 520px;
+            width: 100%;
+        }
+
+        h1 {
+            margin-top: 0;
+            text-align: center;
+            color: #4CAF50;
+        }
+
+        ul {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        li {
+            border: 1px solid #eee;
+            border-radius: 4px;
+            padding: 12px 56px 12px 12px;
+            margin-bottom: 10px;
+            position: relative;
+            background: #fafafa;
+        }
+
+        li .actions {
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            gap: 6px;
+        }
+
+        button {
+            border: none;
+            border-radius: 4px;
+            padding: 6px 10px;
+            cursor: pointer;
+            font-size: 0.85rem;
+        }
+
+        .btn-delete {
+            background: #f44336;
+            color: #fff;
+        }
+
+        .btn-edit {
+            background: #ffc107;
+            color: #333;
+        }
+
+        form {
+            margin-top: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        input[type="text"] {
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+
+        .btn-primary {
+            background: #4CAF50;
+            color: #fff;
+        }
+
+        .status {
+            min-height: 1em;
+            margin-top: 8px;
+            font-size: 0.9rem;
+            color: #4CAF50;
+        }
+
+        .status.error {
+            color: #f44336;
+        }
+
+        .empty {
+            text-align: center;
+            color: #777;
+            font-style: italic;
+        }
+    </style>
+</head>
+<body>
+    <main class="container">
+        <h1>Todo List</h1>
+        <ul id="todo-list" class="todo-list"></ul>
+
+        <form id="add-form" autocomplete="off">
+            <label for="newtodo">What should I do?</label>
+            <input type="text" id="newtodo" name="newtodo" placeholder="Add a new task" required />
+            <button type="submit" class="btn-primary">Add</button>
+        </form>
+        <p id="status" class="status" role="status" aria-live="polite"></p>
+    </main>
+
+    <script>
+        const listEl = document.getElementById('todo-list');
+        const formEl = document.getElementById('add-form');
+        const inputEl = document.getElementById('newtodo');
+        const statusEl = document.getElementById('status');
+
+        const setStatus = (message = '', isError = false) => {
+            statusEl.textContent = message;
+            statusEl.classList.toggle('error', isError);
+        };
+
+        const renderTodos = (todos) => {
+            listEl.innerHTML = '';
+            if (!todos.length) {
+                const emptyItem = document.createElement('li');
+                emptyItem.textContent = 'Nothing to do yet — add your first task!';
+                emptyItem.className = 'empty';
+                listEl.appendChild(emptyItem);
+                return;
+            }
+
+            todos.forEach((todo, index) => {
+                const li = document.createElement('li');
+                li.textContent = todo;
+
+                const actions = document.createElement('span');
+                actions.className = 'actions';
+
+                const editBtn = document.createElement('button');
+                editBtn.textContent = 'Edit';
+                editBtn.className = 'btn-edit';
+                editBtn.type = 'button';
+                editBtn.addEventListener('click', () => handleEdit(index, todo));
+
+                const deleteBtn = document.createElement('button');
+                deleteBtn.textContent = 'Delete';
+                deleteBtn.className = 'btn-delete';
+                deleteBtn.type = 'button';
+                deleteBtn.addEventListener('click', () => handleDelete(index));
+
+                actions.append(editBtn, deleteBtn);
+                li.appendChild(actions);
+                listEl.appendChild(li);
+            });
+        };
+
+        const fetchTodos = async () => {
+            try {
+                const res = await fetch('/api/todo');
+                const data = await res.json();
+                renderTodos(data);
+            } catch (err) {
+                setStatus('Failed to load todos.', true);
+            }
+        };
+
+        const handleEdit = async (index, currentValue) => {
+            const nextValue = prompt('Update todo item:', currentValue);
+            if (nextValue === null) {
+                return;
+            }
+
+            const trimmed = nextValue.trim();
+            if (!trimmed) {
+                setStatus('Todo text is required to edit.', true);
+                return;
+            }
+
+            try {
+                await fetch(`/api/todo/${index}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ todo: trimmed })
+                });
+                await fetchTodos();
+                setStatus('Todo updated.');
+            } catch (err) {
+                setStatus('Failed to update todo.', true);
+            }
+        };
+
+        const handleDelete = async (index) => {
+            if (!confirm('Delete this todo item?')) {
+                return;
+            }
+
+            try {
+                await fetch(`/api/todo/${index}`, { method: 'DELETE' });
+                await fetchTodos();
+                setStatus('Todo deleted.');
+            } catch (err) {
+                setStatus('Failed to delete todo.', true);
+            }
+        };
+
+        formEl.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const value = inputEl.value.trim();
+            if (!value) {
+                setStatus('Todo text is required.', true);
+                return;
+            }
+
+            try {
+                await fetch('/api/todo', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ newtodo: value })
+                });
+                inputEl.value = '';
+                await fetchTodos();
+                setStatus('Todo added.');
+            } catch (err) {
+                setStatus('Failed to add todo.', true);
+            }
+        });
+
+        fetchTodos();
+    </script>
+</body>
+</html>
